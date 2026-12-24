@@ -66,7 +66,15 @@
     line-height:1.5;
   }
   .developer-credit { opacity:.9; letter-spacing:.04em; }
-  .developer-credit strong { color:#ffe9b8; font-weight:700; }
+  .developer-credit a {
+    color:#ffe9b8; font-weight:700; text-decoration:none;
+    transition:color .25s ease, text-shadow .25s ease;
+  }
+  .developer-credit a:hover,
+  .developer-credit a:focus-visible {
+    color:#fff; text-decoration:underline;
+    text-shadow:0 0 10px rgba(255,233,184,.45);
+  }
   .flake-burst {
     position:fixed; z-index:2; pointer-events:none; font-size:20px;
     animation:fall 1.4s ease-out forwards;
@@ -192,7 +200,7 @@
 
   <footer>
     <span>Сделано с ♥ к Новому году · 2027</span>
-    <span class="developer-credit">Разработчик: <strong>HizMori</strong></span>
+    <span class="developer-credit">Разработано <a href="https://github.com/HizMori" target="_blank" rel="noopener noreferrer">HizMori</a></span>
   </footer>
 </main>
 
