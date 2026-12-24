@@ -323,7 +323,15 @@ function burst() {
 getBtn.addEventListener("click", () => showPrediction(localPrediction(), false));
 
 // ---------- Генерация разнообразных предсказаний через Pollinations ----------
-const recentAIPredictions = [];
+const AI_HISTORY_KEY = "newyear2027_ai_prediction_history";
+const recentAIPredictions = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AI_HISTORY_KEY) || "[]");
+    return Array.isArray(saved) ? saved.filter(x => typeof x === "string").slice(-30) : [];
+  } catch (_) {
+    return [];
+  }
+})();
 const predictionThemes = [
   "неожиданное знакомство и новые связи",
   "путешествия, открытия и смена обстановки",
@@ -347,6 +355,47 @@ function normalizePrediction(value) {
     .trim();
 }
 
+function predictionFingerprint(value) {
+  return normalizePrediction(value).toLocaleLowerCase("ru")
+    .replace(/[ё]/g, "е")
+    .replace(/[^а-яa-z0-9 ]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isRepeatedPrediction(candidate) {
+  const current = predictionFingerprint(candidate);
+  if (!current) return true;
+
+  // Не допускаем повтор известной фразы с изображения, даже если история браузера очищена.
+  const blocked = predictionFingerprint(
+    "Ты подаришь мимолетный взгляд в свой будущий год и улыбнёшься, осознав: самое лучшее уже случилось. Happy New Year!"
+  );
+  if (current === blocked || current.includes(blocked) || blocked.includes(current)) return true;
+
+  const words = new Set(current.split(" ").filter(word => word.length > 3));
+  return recentAIPredictions.some(previous => {
+    const old = predictionFingerprint(previous);
+    if (current === old || current.includes(old) || old.includes(current)) return true;
+    const oldWords = new Set(old.split(" ").filter(word => word.length > 3));
+    if (!words.size || !oldWords.size) return false;
+    let common = 0;
+    for (const word of words) if (oldWords.has(word)) common++;
+    const overlap = common / Math.min(words.size, oldWords.size);
+    return overlap >= 0.78;
+  });
+}
+
+function rememberAIPrediction(value) {
+  recentAIPredictions.push(value);
+  while (recentAIPredictions.length > 30) recentAIPredictions.shift();
+  try {
+    localStorage.setItem(AI_HISTORY_KEY, JSON.stringify(recentAIPredictions));
+  } catch (_) {
+    // Если хранилище недоступно, история всё равно работает до закрытия вкладки.
+  }
+}
+
 genBtn.addEventListener("click", async () => {
   genBtn.disabled = true;
   predictionEl.classList.remove("show");
@@ -355,24 +404,28 @@ genBtn.addEventListener("click", async () => {
 
   try {
     let freshText = "";
-    // Несколько попыток нужны, если сервис вернул повтор или слишком общий ответ.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    // Больше попыток: API иногда игнорирует seed и возвращает закэшированный текст.
+    for (let attempt = 0; attempt < 5; attempt++) {
       const seed = Math.floor(Math.random() * 2147483646) + 1;
-      const theme = predictionThemes[Math.floor(Math.random() * predictionThemes.length)];
-      const avoid = recentAIPredictions.slice(-12);
+      const themeIndex = (Math.floor(Math.random() * predictionThemes.length) + attempt) %
+        predictionThemes.length;
+      const theme = predictionThemes[themeIndex];
+      const avoid = recentAIPredictions.slice(-15);
       const prompt = [
-        "Ты автор оригинальных коротких новогодних предсказаний на русском языке.",
-        "Создай РОВНО одно новое предсказание для наступающего 2027 года.",
-        "Тема этого варианта: " + theme + ".",
-        "Каждый раз выбирай другую конкретную ситуацию, образ и формулировку.",
-        "Не используй шаблонные вступления вроде «В новом году тебя ждёт».",
-        "Не повторяй идеи, обороты и формулировки из списка уже выданных предсказаний: " +
-          (avoid.length ? avoid.join(" | ") : "пока нет").
-        "Обращайся на «ты». Тон тёплый, добрый, немного волшебный, но не банальный.",
-        "Длина: 1–2 предложения, максимум 160 символов.",
-        "Не упоминай деньги, здоровье, ИИ, нейросети и сам процесс предсказания.",
-        "Верни только текст предсказания, без кавычек, номера и пояснений.",
-        "Случайный номер варианта: " + seed
+        "Ты пишешь оригинальные новогодние предсказания на русском языке.",
+        "Напиши ровно одно короткое, образное и конкретное предсказание для человека на 2027 год.",
+        "Обязательная тема: " + theme + ".",
+        "Не начинай со слов «В новом году», «Тебя ждёт», «Ты подаришь» или «Звёзды».",
+        "Не используй английские фразы и поздравления Happy New Year.",
+        "Избегай общих фраз о том, что лучшее уже случилось, и любых шаблонных пожеланий.",
+        "Каждый раз придумай новую ситуацию и свежую формулировку.",
+        "Эти варианты уже были, не повторяй ни их текст, ни смысл: " +
+          (avoid.length ? avoid.join(" || ") : "предыдущих вариантов пока нет"),
+        "Обращайся на «ты». Тон тёплый, добрый, немного волшебный, без банальности.",
+        "Длина: 1–2 предложения, 70–160 символов.",
+        "Не упоминай деньги, здоровье, ИИ, нейросети и процесс предсказания.",
+        "Верни только русскоязычный текст, без кавычек, номера и пояснений.",
+        "Уникальный seed: " + seed
       ].join(" ");
 
       const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) +
@@ -392,29 +445,18 @@ genBtn.addEventListener("click", async () => {
       if (!response.ok) throw new Error("AI service: " + response.status);
 
       const candidate = normalizePrediction(await response.text());
-      const normalizedCandidate = candidate.toLocaleLowerCase("ru")
-        .replace(/[ё]/g, "е").replace(/[^а-яa-z0-9 ]/gi, "").trim();
-
-      const isDuplicate = recentAIPredictions.some(previous => {
-        const normalizedPrevious = previous.toLocaleLowerCase("ru")
-          .replace(/[ё]/g, "е").replace(/[^а-яa-z0-9 ]/gi, "").trim();
-        return normalizedCandidate === normalizedPrevious ||
-          (normalizedCandidate.length > 35 && normalizedPrevious.includes(normalizedCandidate)) ||
-          (normalizedPrevious.length > 35 && normalizedCandidate.includes(normalizedPrevious));
-      });
-
-      if (candidate.length >= 25 && candidate.length <= 220 && !isDuplicate) {
+      if (candidate.length >= 35 && candidate.length <= 220 &&
+          !isRepeatedPrediction(candidate) && !/[A-Za-z]{3,}/.test(candidate)) {
         freshText = candidate;
         break;
       }
     }
 
-    if (!freshText) throw new Error("Не удалось получить новый вариант");
-    recentAIPredictions.push(freshText);
-    if (recentAIPredictions.length > 20) recentAIPredictions.shift();
+    if (!freshText) throw new Error("AI вернул повторяющиеся варианты");
+    rememberAIPrediction(freshText);
     showPrediction(freshText, true);
   } catch (err) {
-    // Если ИИ недоступен, показываем локальный вариант, не выдавая его за ответ ИИ.
+    // Не выдаём локальный запасной вариант за ответ ИИ.
     showPrediction(localPrediction(), false);
   } finally {
     genBtn.disabled = false;
