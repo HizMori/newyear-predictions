@@ -69,6 +69,87 @@
     0%   { opacity:1; transform:translate(0,0) rotate(0deg) scale(.6); }
     100% { opacity:0; transform:translate(var(--dx),110px) rotate(220deg) scale(1.25); }
   }
+
+  /* QR Modal */
+  .modal-overlay {
+    position:fixed; inset:0; z-index:100;
+    background:rgba(5,10,30,.72);
+    backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+    display:flex; align-items:center; justify-content:center;
+    padding:20px; opacity:0; pointer-events:none;
+    transition:opacity .3s ease;
+  }
+  .modal-overlay.show {
+    opacity:1; pointer-events:auto;
+  }
+  .modal {
+    position:relative;
+    background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,215,140,.3);
+    border-radius:20px;
+    padding:28px 24px 24px;
+    max-width:340px; width:100%;
+    box-shadow:0 16px 48px rgba(0,0,0,.45);
+    text-align:center;
+    transform:scale(.92) translateY(12px);
+    transition:transform .3s ease;
+  }
+  .modal-overlay.show .modal {
+    transform:scale(1) translateY(0);
+  }
+  .modal-close {
+    position:absolute; top:12px; right:14px;
+    width:36px; height:36px;
+    border:none; border-radius:50%;
+    background:rgba(255,255,255,.1);
+    color:#ffe9b8; font-size:22px; line-height:1;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    transition:background .15s ease;
+  }
+  .modal-close:hover { background:rgba(255,255,255,.18); }
+  .modal-title {
+    font-size:18px; color:#ffe9b8; margin-bottom:6px;
+  }
+  .modal-hint {
+    font-size:13px; opacity:.7; margin-bottom:18px;
+  }
+  .modal-qr-wrap {
+    width:220px; height:220px;
+    border-radius:12px;
+    margin:0 auto 8px;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.06);
+    color:#ffe9b8; font-size:15px;
+    overflow:hidden;
+  }
+  .modal-qr-wrap img {
+    width:100%; height:100%; object-fit:contain; display:block;
+    border-radius:12px; background:#fff;
+  }
+  .modal-share-img-wrap {
+    width:100%; max-width:260px;
+    aspect-ratio:1080/1350;
+    border-radius:14px;
+    margin:0 auto 18px;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.06);
+    color:#ffe9b8; font-size:15px;
+    overflow:hidden;
+  }
+  .modal-share-img-wrap img {
+    width:100%; height:100%; object-fit:cover; display:block;
+    border-radius:14px;
+  }
+  .modal-actions {
+    display:flex; gap:10px; margin-top:4px;
+  }
+  .modal-actions button {
+    flex:1; font-size:15px; padding:12px 14px;
+  }
+  .modal-actions .primary {
+    background:linear-gradient(135deg,#e8b64c,#d97b29); color:#2a1608; font-weight:700;
+    box-shadow:0 4px 16px rgba(232,182,76,.3);
+  }
 </style>
 </head>
 <body>
@@ -96,6 +177,30 @@
 
   <footer>Сделано с ♥ к Новому году · 2027</footer>
 </main>
+
+<!-- QR Modal -->
+<div class="modal-overlay" id="qrModal" aria-hidden="true">
+  <div class="modal" role="dialog" aria-labelledby="qrModalTitle">
+    <button class="modal-close" id="qrModalClose" aria-label="Закрыть">×</button>
+    <div class="modal-title" id="qrModalTitle">📱 QR-код предсказания</div>
+    <p class="modal-hint">Отсканируй камерой — откроется картинка</p>
+    <div class="modal-qr-wrap" id="qrImageWrap">Загружаем...</div>
+  </div>
+</div>
+
+<!-- Share Image Modal -->
+<div class="modal-overlay" id="shareModal" aria-hidden="true">
+  <div class="modal" role="dialog" aria-labelledby="shareModalTitle">
+    <button class="modal-close" id="shareModalClose" aria-label="Закрыть">×</button>
+    <div class="modal-title" id="shareModalTitle">🖼 Картинка предсказания</div>
+    <p class="modal-hint">Скачай или поделись с друзьями</p>
+    <div class="modal-share-img-wrap" id="shareImageWrap">Готовим...</div>
+    <div class="modal-actions">
+      <button id="shareDownloadBtn" class="ghost">⬇ Скачать</button>
+      <button id="shareNativeBtn" class="primary">↗ Поделиться</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // ---------- Локальный генератор предсказаний ----------
@@ -274,29 +379,118 @@ function makeImage(text) {
   x.fillText("Новогодний предсказатель · 2027", 540, 1240);
   return c;
 }
-shareBtn.addEventListener("click", async () => {
-  if (!currentPrediction) return;
-  const canvas = makeImage(currentPrediction);
-  canvas.toBlob(async (blob) => {
-    if (!blob) return;
-    const file = new File([blob], "newyear-prediction.png", { type: "image/png" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: "Новогоднее предсказание 🎄" }); } catch (e) {}
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "newyear-prediction.png";
-      a.click();
-    }
-  }, "image/png");
+// ---------- Картинка в модальном окне (скачать / поделиться) ----------
+const shareModal = document.getElementById("shareModal");
+const shareImageWrap = document.getElementById("shareImageWrap");
+const shareModalClose = document.getElementById("shareModalClose");
+const shareDownloadBtn = document.getElementById("shareDownloadBtn");
+const shareNativeBtn = document.getElementById("shareNativeBtn");
+let shareBlob = null;
+let shareObjectUrl = null;
+
+function closeShareModal() {
+  shareModal.classList.remove("show");
+  shareModal.setAttribute("aria-hidden", "true");
+  shareImageWrap.innerHTML = "Готовим...";
+  if (shareObjectUrl) {
+    URL.revokeObjectURL(shareObjectUrl);
+    shareObjectUrl = null;
+  }
+  shareBlob = null;
+}
+
+shareModalClose.addEventListener("click", closeShareModal);
+shareModal.addEventListener("click", (e) => {
+  if (e.target === shareModal) closeShareModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && shareModal.classList.contains("show")) closeShareModal();
 });
 
-// ---------- QR-код со ссылкой на картинку предсказания ----------
+shareBtn.addEventListener("click", async () => {
+  if (!currentPrediction) return;
+  shareBtn.disabled = true;
+
+  shareImageWrap.innerHTML = "Готовим...";
+  shareModal.classList.add("show");
+  shareModal.setAttribute("aria-hidden", "false");
+
+  try {
+    const canvas = makeImage(currentPrediction);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("no blob");
+    shareBlob = blob;
+
+    if (shareObjectUrl) URL.revokeObjectURL(shareObjectUrl);
+    shareObjectUrl = URL.createObjectURL(blob);
+
+    const img = new Image();
+    img.alt = "Новогоднее предсказание";
+    img.onload = () => {
+      shareImageWrap.innerHTML = "";
+      shareImageWrap.appendChild(img);
+    };
+    img.src = shareObjectUrl;
+  } catch (err) {
+    closeShareModal();
+    alert("Не удалось подготовить картинку. Попробуй ещё раз.");
+  } finally {
+    shareBtn.disabled = false;
+  }
+});
+
+shareDownloadBtn.addEventListener("click", () => {
+  if (!shareBlob) return;
+  const a = document.createElement("a");
+  a.href = shareObjectUrl || URL.createObjectURL(shareBlob);
+  a.download = "newyear-prediction.png";
+  a.click();
+});
+
+shareNativeBtn.addEventListener("click", async () => {
+  if (!shareBlob) return;
+  const file = new File([shareBlob], "newyear-prediction.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Новогоднее предсказание 🎄" });
+    } catch (e) {}
+  } else {
+    // Фоллбэк: скачивание
+    const a = document.createElement("a");
+    a.href = shareObjectUrl || URL.createObjectURL(shareBlob);
+    a.download = "newyear-prediction.png";
+    a.click();
+  }
+});
+
+// ---------- QR-код в модальном окне ----------
+const qrModal = document.getElementById("qrModal");
+const qrImageWrap = document.getElementById("qrImageWrap");
+const qrModalClose = document.getElementById("qrModalClose");
+
+function closeQrModal() {
+  qrModal.classList.remove("show");
+  qrModal.setAttribute("aria-hidden", "true");
+  qrImageWrap.innerHTML = "Загружаем...";
+}
+
+qrModalClose.addEventListener("click", closeQrModal);
+qrModal.addEventListener("click", (e) => {
+  if (e.target === qrModal) closeQrModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && qrModal.classList.contains("show")) closeQrModal();
+});
+
 qrBtn.addEventListener("click", async () => {
   if (!currentPrediction) return;
   qrBtn.disabled = true;
-  const originalText = qrBtn.textContent;
-  qrBtn.textContent = "⏳ Загружаем...";
+
+  // Открываем модалку сразу с индикатором загрузки
+  qrImageWrap.innerHTML = "Загружаем...";
+  qrModal.classList.add("show");
+  qrModal.setAttribute("aria-hidden", "false");
+
   try {
     const canvas = makeImage(currentPrediction);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -316,30 +510,20 @@ qrBtn.addEventListener("click", async () => {
     // QR-код через бесплатный сервис (ссылка на картинку)
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&margin=16&data=" +
       encodeURIComponent(imageUrl);
-    const qrRes = await fetch(qrUrl);
-    if (!qrRes.ok) throw new Error("qr");
-    const qrBlob = await qrRes.blob();
-    const file = new File([qrBlob], "newyear-prediction-qr.png", { type: "image/png" });
 
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: "QR-код предсказания 🎄",
-          text: "Отсканируй QR — и получи картинку с новогодним предсказанием"
-        });
-      } catch (e) {}
-    } else {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(qrBlob);
-      a.download = "newyear-prediction-qr.png";
-      a.click();
-    }
+    const img = new Image();
+    img.alt = "QR-код предсказания";
+    img.onload = () => {
+      qrImageWrap.innerHTML = "";
+      qrImageWrap.appendChild(img);
+    };
+    img.onerror = () => { throw new Error("qr load"); };
+    img.src = qrUrl;
   } catch (err) {
+    closeQrModal();
     alert("Не удалось создать QR. Попробуй ещё раз или поделись картинкой.");
   } finally {
     qrBtn.disabled = false;
-    qrBtn.textContent = originalText;
   }
 });
 
