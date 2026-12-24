@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>🎄 Новогодний предсказатель</title>
+<meta name="theme-color" content="#0a1230">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; }
+  body {
+    font-family:"PT Sans","Segoe UI",system-ui,sans-serif;
+    background:linear-gradient(160deg,#0a1230 0%,#152a5c 55%,#3b1f5e 100%);
+    background-attachment:fixed;
+    color:#f5e9d0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    min-height:100%;
+    padding:24px 16px calc(24px + env(safe-area-inset-bottom));
+    overflow-x:hidden; text-align:center;
+  }
+  #snow { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+  .wrap { position:relative; z-index:1; max-width:480px; width:100%; }
+  .ornament { font-size:44px; }
+  h1 { font-size:28px; margin:10px 0 4px; color:#ffe9b8; text-shadow:0 0 18px rgba(255,200,80,.35); }
+  .sub { opacity:.75; font-size:14px; margin-bottom:22px; }
+  .card {
+    min-height:200px; border-radius:20px; padding:26px 20px;
+    background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,215,140,.25);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 10px 40px rgba(0,0,0,.35);
+  }
+  .placeholder { opacity:.6; font-size:16px; line-height:1.5; }
+  .prediction {
+    font-size:20px; line-height:1.55; color:#fff3d6;
+    opacity:0; transform:translateY(14px) scale(.96);
+    transition:opacity .6s ease, transform .6s ease;
+  }
+  .prediction.show { opacity:1; transform:translateY(0) scale(1); }
+  .badge {
+    display:inline-block; font-size:12px; color:#ffd97a;
+    border:1px solid rgba(255,217,122,.4); border-radius:999px;
+    padding:2px 10px; margin-bottom:12px;
+  }
+  .badge.hidden { display:none; }
+  .buttons { margin-top:22px; display:flex; flex-direction:column; gap:12px; }
+  .btn-row { display:flex; gap:12px; }
+  .btn-row button { flex:1; }
+  button {
+    font:inherit; cursor:pointer; border-radius:14px; padding:15px 18px; font-size:17px;
+    border:none; transition:transform .15s ease, box-shadow .15s ease;
+    -webkit-tap-highlight-color:transparent;
+  }
+  button:active { transform:scale(.97); }
+  button:disabled { opacity:.55; cursor:default; }
+  #getBtn {
+    background:linear-gradient(135deg,#e8b64c,#d97b29); color:#2a1608; font-weight:700;
+    box-shadow:0 6px 24px rgba(232,182,76,.35);
+  }
+  .ghost { background:rgba(255,255,255,.08); color:#ffe9b8; border:1px solid rgba(255,233,184,.3); }
+  .hidden { display:none; }
+  footer { margin-top:26px; font-size:12px; opacity:.5; }
+  .flake-burst {
+    position:fixed; z-index:2; pointer-events:none; font-size:20px;
+    animation:fall 1.4s ease-out forwards;
+  }
+  @keyframes fall {
+    0%   { opacity:1; transform:translate(0,0) rotate(0deg) scale(.6); }
+    100% { opacity:0; transform:translate(var(--dx),110px) rotate(220deg) scale(1.25); }
+  }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+
+<main class="wrap">
+  <div class="ornament">🎄✨</div>
+  <h1>Новогодний предсказатель</h1>
+  <p class="sub">Новый год уже близко — узнай, что он для тебя приготовил</p>
+
+  <div class="card" id="card">
+    <p class="placeholder" id="placeholder">Нажми на кнопку — и звёзды подберут тебе предсказание на новый год 🎁</p>
+    <span class="badge hidden" id="badge">✨ сгенерировано нейросетью</span>
+    <p class="prediction" id="prediction"></p>
+  </div>
+
+  <div class="buttons">
+    <button id="getBtn">Получить предсказание</button>
+    <div class="btn-row hidden" id="shareRow">
+      <button id="shareBtn" class="ghost">🖼 Поделиться картинкой</button>
+      <button id="qrBtn" class="ghost">📱 QR-код</button>
+    </div>
+    <button id="genBtn" class="ghost hidden">✨ Ещё оригинальное (нейросеть)</button>
+  </div>
+
+  <footer>Сделано с ♥ к Новому году · 2027</footer>
+</main>
+
+<script>
+// ---------- Локальный генератор предсказаний ----------
+const OPENERS = [
+  "В новом году тебя ждёт",
+  "Наступающий год принесёт тебе",
+  "В Новом году ты наконец получишь",
+  "Грядущий год готовит тебе",
+  "Под ёлкой с твоим именем уже лежит",
+  "В новом году Вселенная пришлёт тебе",
+  "В наступающем году тебя найдёт",
+  "Звёзды на этот год уже расписали тебе"
+];
+const MIDDLES = [
+  "приятный сюрприз от жизни",
+  "встреча, которая скрасит весь год",
+  "идея, до которой никто, кроме тебя, не додумался",
+  "новость, от которой захочется танцевать",
+  "возможность из списка твоих мечт",
+  "поток удачи в самом неожиданном месте",
+  "проект, который раскроет твои сильные стороны",
+  "тёплый разговор, который останется в памяти",
+  "путешествие, которое запомнится надолго",
+  "привычка, которая сделает год легче",
+  "источник вдохновения, как будто персональный",
+  "повод для гордости",
+  "момент, когда всё пойдёт как надо",
+  "помощь оттуда, откуда не ждал",
+  "новое увлечение, которое затянет",
+  "признание твоих стараний",
+  "поворот сюжета в лучшую сторону",
+  "запас энергии на все грандиозные планы",
+  "решение задачи, которая казалась нерешаемой",
+  "круг людей, с которыми легко и интересно",
+  "прогресс, который заметят все вокруг",
+  "причина звонить друзьям с хорошими новостями",
+  "тишину в голове и порядок в делах",
+  "навык, который откроет новые двери"
+];
+const ENDINGS = [
+  "— не пропусти момент.",
+  "— просто доверься потоку.",
+  "— загадано специально для тебя.",
+  "— остаётся только сказать «да».",
+  "— и это только начало.",
+  "— проверено звёздами.",
+  "— забирай, оно твоё.",
+  "— главное, не забудь улыбнуться.",
+  "— удача уже в пути.",
+  "— всё сложится лучше, чем ты планируешь."
+];
+let lastLocal = -1;
+function localPrediction() {
+  let idx;
+  do { idx = Math.floor(Math.random() * MIDDLES.length); } while (idx === lastLocal && MIDDLES.length > 1);
+  lastLocal = idx;
+  const o = OPENERS[Math.floor(Math.random() * OPENERS.length)];
+  const e = ENDINGS[Math.floor(Math.random() * ENDINGS.length)];
+  return o + " " + MIDDLES[idx] + " " + e;
+}
+
+// ---------- Показ предсказания ----------
+const placeholder = document.getElementById("placeholder");
+const predictionEl = document.getElementById("prediction");
+const badge = document.getElementById("badge");
+const getBtn = document.getElementById("getBtn");
+const shareBtn = document.getElementById("shareBtn");
+const qrBtn = document.getElementById("qrBtn");
+const shareRow = document.getElementById("shareRow");
+const genBtn = document.getElementById("genBtn");
+let currentPrediction = "";
+
+function showPrediction(text, fromAI) {
+  currentPrediction = text;
+  placeholder.style.display = "none";
+  badge.classList.toggle("hidden", !fromAI);
+  predictionEl.textContent = text;
+  predictionEl.classList.remove("show");
+  void predictionEl.offsetWidth; // перезапуск анимации
+  predictionEl.classList.add("show");
+  shareRow.classList.remove("hidden");
+  genBtn.classList.remove("hidden");
+  burst();
+}
+
+function burst() {
+  const card = document.getElementById("card").getBoundingClientRect();
+  const icons = ["❄️","✨","⭐","🎁","🌟"];
+  for (let i = 0; i < 14; i++) {
+    const s = document.createElement("span");
+    s.className = "flake-burst";
+    s.textContent = icons[Math.floor(Math.random() * icons.length)];
+    s.style.left = (card.left + card.width * (0.15 + Math.random() * 0.7)) + "px";
+    s.style.top = (card.top + card.height * 0.35) + "px";
+    s.style.setProperty("--dx", (Math.random() * 120 - 60) + "px");
+    s.style.animationDelay = (Math.random() * 0.3) + "s";
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 1900);
+  }
+}
+
+getBtn.addEventListener("click", () => showPrediction(localPrediction(), false));
+
+// ---------- Генерация через бесплатный API (без ключа) ----------
+genBtn.addEventListener("click", async () => {
+  genBtn.disabled = true;
+  predictionEl.classList.remove("show");
+  predictionEl.textContent = "Загадываем у звёзд...";
+  predictionEl.classList.add("show");
+  const prompt = "Сгенерируй одно короткое (до 140 символов) доброе новогоднее предсказание " +
+    "на русский язык, для наступающего 2027 года: тёплое, позитивное, без клише про деньги и здоровье, " +
+    "во втором лице («ты»), без упоминания ИИ. Ответь только текстом предсказания.";
+  try {
+    const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt));
+    if (!res.ok) throw new Error(res.status);
+    const text = (await res.text()).trim().replace(/^["'«]+|["'»]+$/g, "");
+    if (!text || text.length > 300) throw new Error("bad text");
+    showPrediction(text, true);
+  } catch (err) {
+    showPrediction(localPrediction(), false);
+  } finally {
+    genBtn.disabled = false;
+  }
+});
+
+// ---------- Картинка для шеринга ----------
+function rr(x, a, b, w, h, r) { // скруглённый прямоугольник
+  x.beginPath();
+  x.moveTo(a + r, b);
+  x.arcTo(a + w, b, a + w, b + h, r);
+  x.arcTo(a + w, b + h, a, b + h, r);
+  x.arcTo(a, b + h, a, b, r);
+  x.arcTo(a, b, a + w, b, r);
+  x.closePath();
+}
+function wrapText(x, text, maxW) {
+  const words = text.split(" ");
+  const lines = [];
+  let line = "";
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (x.measureText(test).width > maxW && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function makeImage(text) {
+  const c = document.createElement("canvas");
+  c.width = 1080; c.height = 1350;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 1080, 1350);
+  g.addColorStop(0, "#0a1230"); g.addColorStop(0.55, "#152a5c"); g.addColorStop(1, "#3b1f5e");
+  x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+  for (let i = 0; i < 130; i++) { // снежинки
+    x.globalAlpha = Math.random() * 0.5 + 0.15;
+    x.fillStyle = "#ffffff";
+    x.beginPath();
+    x.arc(Math.random() * 1080, Math.random() * 1350, Math.random() * 4 + 1.5, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.globalAlpha = 1;
+  x.strokeStyle = "rgba(255,215,140,.55)"; x.lineWidth = 5;
+  rr(x, 45, 45, 990, 1260, 44); x.stroke();
+  x.textAlign = "center";
+  x.fillStyle = "#ffe9b8";
+  x.font = 'bold 58px "PT Serif", Georgia, serif';
+  x.fillText("🎄 Новогоднее предсказание 🎄", 540, 240);
+  x.font = '52px "PT Sans", "Segoe UI", sans-serif';
+  x.fillStyle = "#fff3d6";
+  const lines = wrapText(x, text, 860);
+  let y = 560 - (lines.length - 1) * 36;
+  for (const ln of lines) { x.fillText(ln, 540, y); y += 72; }
+  x.fillStyle = "rgba(255,233,184,.65)";
+  x.font = '34px "PT Sans", sans-serif';
+  x.fillText("Новогодний предсказатель · 2027", 540, 1240);
+  return c;
+}
+shareBtn.addEventListener("click", async () => {
+  if (!currentPrediction) return;
+  const canvas = makeImage(currentPrediction);
+  canvas.toBlob(async (blob) => {
+    if (!blob) return;
+    const file = new File([blob], "newyear-prediction.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "Новогоднее предсказание 🎄" }); } catch (e) {}
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "newyear-prediction.png";
+      a.click();
+    }
+  }, "image/png");
+});
+
+// ---------- QR-код со ссылкой на картинку предсказания ----------
+qrBtn.addEventListener("click", async () => {
+  if (!currentPrediction) return;
+  qrBtn.disabled = true;
+  const originalText = qrBtn.textContent;
+  qrBtn.textContent = "⏳ Загружаем...";
+  try {
+    const canvas = makeImage(currentPrediction);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("no blob");
+
+    const form = new FormData();
+    form.append("file", blob, "newyear-prediction.png");
+    const up = await fetch("https://aisenseapi.com/services/v1/storage", {
+      method: "POST",
+      body: form
+    });
+    if (!up.ok) throw new Error("upload " + up.status);
+    const data = await up.json();
+    const imageUrl = data.storage_url;
+    if (!imageUrl) throw new Error("no url");
+
+    // QR-код через бесплатный сервис (ссылка на картинку)
+    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=512x512&margin=16&data=" +
+      encodeURIComponent(imageUrl);
+    const qrRes = await fetch(qrUrl);
+    if (!qrRes.ok) throw new Error("qr");
+    const qrBlob = await qrRes.blob();
+    const file = new File([qrBlob], "newyear-prediction-qr.png", { type: "image/png" });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: "QR-код предсказания 🎄",
+          text: "Отсканируй QR — и получи картинку с новогодним предсказанием"
+        });
+      } catch (e) {}
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(qrBlob);
+      a.download = "newyear-prediction-qr.png";
+      a.click();
+    }
+  } catch (err) {
+    alert("Не удалось создать QR. Попробуй ещё раз или поделись картинкой.");
+  } finally {
+    qrBtn.disabled = false;
+    qrBtn.textContent = originalText;
+  }
+});
+
+// ---------- Снег на фоне ----------
+const cv = document.getElementById("snow");
+const ctx = cv.getContext("2d");
+let W, H, flakes = [];
+function resize() {
+  W = cv.width = innerWidth * devicePixelRatio;
+  H = cv.height = innerHeight * devicePixelRatio;
+  cv.style.width = innerWidth + "px"; cv.style.height = innerHeight + "px";
+  const n = Math.min(90, Math.floor(innerWidth / 5));
+  flakes = Array.from({ length: n }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: (Math.random() * 2.4 + 1) * devicePixelRatio,
+    sp: (Math.random() * 0.5 + 0.25) * devicePixelRatio,
+    dr: (Math.random() - 0.5) * 0.4 * devicePixelRatio
+  }));
+}
+addEventListener("resize", resize);
+resize();
+(function loop() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  for (const f of flakes) {
+    f.y += f.sp; f.x += Math.sin(f.y / 60) * f.dr;
+    if (f.y > H) { f.y = -8; f.x = Math.random() * W; }
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
