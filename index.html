@@ -322,22 +322,99 @@ function burst() {
 
 getBtn.addEventListener("click", () => showPrediction(localPrediction(), false));
 
-// ---------- Генерация через бесплатный API (без ключа) ----------
+// ---------- Генерация разнообразных предсказаний через Pollinations ----------
+const recentAIPredictions = [];
+const predictionThemes = [
+  "неожиданное знакомство и новые связи",
+  "путешествия, открытия и смена обстановки",
+  "творчество, вдохновение и смелые идеи",
+  "учёба, развитие навыков и личный рост",
+  "дом, уют и тёплые отношения",
+  "небольшие ежедневные радости и приятные совпадения",
+  "новые возможности и неожиданные повороты",
+  "смелость, самостоятельность и исполнение давнего желания",
+  "дружба, поддержка и совместные приключения",
+  "спокойствие, баланс и забота о себе",
+  "хобби, новые впечатления и яркие события",
+  "маленькая победа, которой ты будешь гордиться"
+];
+
+function normalizePrediction(value) {
+  return value
+    .replace(/^\s*["'«]+|["'»]+\s*$/g, "")
+    .replace(/^(предсказание|твоё предсказание)\s*[:—-]\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 genBtn.addEventListener("click", async () => {
   genBtn.disabled = true;
   predictionEl.classList.remove("show");
   predictionEl.textContent = "Загадываем у звёзд...";
   predictionEl.classList.add("show");
-  const prompt = "Сгенерируй одно короткое (до 140 символов) доброе новогоднее предсказание " +
-    "на русский язык, для наступающего 2027 года: тёплое, позитивное, без клише про деньги и здоровье, " +
-    "во втором лице («ты»), без упоминания ИИ. Ответь только текстом предсказания.";
+
   try {
-    const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt));
-    if (!res.ok) throw new Error(res.status);
-    const text = (await res.text()).trim().replace(/^["'«]+|["'»]+$/g, "");
-    if (!text || text.length > 300) throw new Error("bad text");
-    showPrediction(text, true);
+    let freshText = "";
+    // Несколько попыток нужны, если сервис вернул повтор или слишком общий ответ.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const seed = Math.floor(Math.random() * 2147483646) + 1;
+      const theme = predictionThemes[Math.floor(Math.random() * predictionThemes.length)];
+      const avoid = recentAIPredictions.slice(-12);
+      const prompt = [
+        "Ты автор оригинальных коротких новогодних предсказаний на русском языке.",
+        "Создай РОВНО одно новое предсказание для наступающего 2027 года.",
+        "Тема этого варианта: " + theme + ".",
+        "Каждый раз выбирай другую конкретную ситуацию, образ и формулировку.",
+        "Не используй шаблонные вступления вроде «В новом году тебя ждёт».",
+        "Не повторяй идеи, обороты и формулировки из списка уже выданных предсказаний: " +
+          (avoid.length ? avoid.join(" | ") : "пока нет").
+        "Обращайся на «ты». Тон тёплый, добрый, немного волшебный, но не банальный.",
+        "Длина: 1–2 предложения, максимум 160 символов.",
+        "Не упоминай деньги, здоровье, ИИ, нейросети и сам процесс предсказания.",
+        "Верни только текст предсказания, без кавычек, номера и пояснений.",
+        "Случайный номер варианта: " + seed
+      ].join(" ");
+
+      const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) +
+        "?seed=" + seed + "&cache=" + Date.now() + "-" + attempt;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      let response;
+      try {
+        response = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-store",
+          headers: { "Accept": "text/plain" }
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (!response.ok) throw new Error("AI service: " + response.status);
+
+      const candidate = normalizePrediction(await response.text());
+      const normalizedCandidate = candidate.toLocaleLowerCase("ru")
+        .replace(/[ё]/g, "е").replace(/[^а-яa-z0-9 ]/gi, "").trim();
+
+      const isDuplicate = recentAIPredictions.some(previous => {
+        const normalizedPrevious = previous.toLocaleLowerCase("ru")
+          .replace(/[ё]/g, "е").replace(/[^а-яa-z0-9 ]/gi, "").trim();
+        return normalizedCandidate === normalizedPrevious ||
+          (normalizedCandidate.length > 35 && normalizedPrevious.includes(normalizedCandidate)) ||
+          (normalizedPrevious.length > 35 && normalizedCandidate.includes(normalizedPrevious));
+      });
+
+      if (candidate.length >= 25 && candidate.length <= 220 && !isDuplicate) {
+        freshText = candidate;
+        break;
+      }
+    }
+
+    if (!freshText) throw new Error("Не удалось получить новый вариант");
+    recentAIPredictions.push(freshText);
+    if (recentAIPredictions.length > 20) recentAIPredictions.shift();
+    showPrediction(freshText, true);
   } catch (err) {
+    // Если ИИ недоступен, показываем локальный вариант, не выдавая его за ответ ИИ.
     showPrediction(localPrediction(), false);
   } finally {
     genBtn.disabled = false;
